@@ -3,7 +3,7 @@
 A Lean 4 + Mathlib formalization of Theorem 1 of R. L. Frank and P. Ivanisvili,
 *The sharp Lieb–Thirring inequality in two dimensions at small exponents*.
 
-Formalization curated by Paata Ivanisvili. Paper by Rupert L. Frank and Paata Ivanisvili.
+Formalization curated by Rupert L. Frank and Paata Ivanisvili. Paper by Rupert L. Frank and Paata Ivanisvili.
 
 The repository also contains, unchanged, the library `LTFixedRank` of the earlier formalization of
 Theorem 1.1 of *The sharp planar Lieb–Thirring inequality at fixed rank for small exponents*
