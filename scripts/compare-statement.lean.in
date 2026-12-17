@@ -1,0 +1,30 @@
+/-!
+Lean-level statement check, without a sandbox: the type of the target theorem is the same
+expression as the type of `LTSmallExp.main_theorem` in `Solution.lean` (same constants, so the
+same definitions), and its axioms are reported. `scripts/compare-statement.sh` prepends the
+imports and appends the call; `lake comparator` is the authoritative check.
+-/
+
+open Lean
+
+namespace CompareScript
+
+def run (target : Name) : CoreM Unit := do
+  let env ← getEnv
+  let some ch := env.find? `LTSmallExp.main_theorem
+    | throwError "LTSmallExp.main_theorem (Solution.lean) not found"
+  let some sol := env.find? target | throwError "{target} not found"
+  if ch.levelParams != sol.levelParams then
+    throwError "universe parameters differ"
+  if ch.type == sol.type then
+    IO.println s!"STATEMENT MATCH: the type of {target} is the type of LTSmallExp.main_theorem"
+  else
+    throwError "STATEMENT MISMATCH: {target} does not have the Challenge statement"
+  let ax ← collectAxioms target
+  IO.println s!"AXIOMS {ax.toList}"
+  let legal := [``propext, ``Classical.choice, ``Quot.sound]
+  let bad := ax.toList.filter (!legal.contains ·)
+  if bad.isEmpty then IO.println "AXIOMS OK"
+  else IO.println s!"AXIOMS NOT CLEAN: {bad}"
+
+end CompareScript

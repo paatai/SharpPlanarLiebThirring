@@ -1,0 +1,6 @@
+{
+  "challenge_module": "ChallengeInterfaces",
+  "solution_module": "LTSmallExp.Final.Main",
+  "theorem_names": ["LTSmallExp.main_theorem_of_interfaces"],
+  "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
+}

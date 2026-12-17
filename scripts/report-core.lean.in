@@ -1,0 +1,101 @@
+/-!
+Status report for the formalization, printed as Markdown:
+
+* every declaration of the project (`LTFixedRank.*`, `LTSmallExp.*`, `FixedRank.*`, `Challenge`, `Sanity`) whose type or value
+  uses `sorryAx` directly, with its file and line, and whether `main_theorem_of_interfaces`
+  depends on it;
+* every `axiom` declared in the project; `native_decide` shows up here too, since it adds an
+  auxiliary axiom named `…._native.native_decide.ax…`;
+* the axioms of `LTSmallExp.main_theorem_of_interfaces`.
+
+This file has no imports: `scripts/report.sh` prepends `import LTFixedRank`, `import LTSmallExp` and `import Solution`
+(and, in a separate pass, `import Sanity`) and runs it. The marked theorem is
+`LTSmallExp.main_theorem` (module `Solution`) when present, else `main_theorem_of_interfaces`.
+-/
+
+open Lean Meta
+
+namespace ReportScript
+
+def projectModule (m : Name) : Bool :=
+  (`LTFixedRank).isPrefixOf m || (`LTSmallExp).isPrefixOf m || (`FixedRank).isPrefixOf m || m == `Challenge || m == `Sanity || m == `Solution
+
+/-- The user-facing declaration an auxiliary constant belongs to. -/
+partial def userName (n : Name) : Name :=
+  match n with
+  | .str p s => if s.startsWith "_" || s.startsWith "match_" || s.startsWith "proof_" ||
+      s == "eq_1" || s == "eq_def" then userName p else n
+  | .num p _ => userName p
+  | .anonymous => n
+
+def usesConst (ci : ConstantInfo) (c : Name) : Bool :=
+  ci.type.containsConst (· == c) || ((ci.value? (allowOpaque := true)).map (·.containsConst (· == c))).getD false
+
+/-- All constants `root` depends on, transitively. -/
+partial def closure (env : Environment) (root : Name) : NameSet := Id.run do
+  let mut seen : NameSet := {}
+  let mut todo := #[root]
+  while h : todo.size > 0 do
+    let n := todo.back
+    todo := todo.pop
+    if seen.contains n then continue
+    seen := seen.insert n
+    if let some ci := env.find? n then
+      for c in ci.type.getUsedConstants ++ (((ci.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]) do
+        unless seen.contains c do todo := todo.push c
+  return seen
+
+def modulePath (m : Name) : String :=
+  (m.toString.replace "." "/") ++ ".lean"
+
+def run (header : Bool) : CoreM Unit := do
+  let env ← getEnv
+  let mainName := if env.contains `LTSmallExp.main_theorem then `LTSmallExp.main_theorem
+    else `LTSmallExp.main_theorem_of_interfaces
+  let cl := closure env mainName
+  let mut sorries : Std.HashMap Name (Name × Bool) := {}
+  let mut axioms : Array (Name × Name) := #[]
+  let mut native : Array (Name × Name) := #[]
+  for (n, ci) in env.constants.toList do
+    let some idx := env.getModuleIdxFor? n | continue
+    let m := env.header.moduleNames[idx.toNat]!
+    unless projectModule m do continue
+    if let .axiomInfo _ := ci then axioms := axioms.push (n, m)
+    if usesConst ci ``sorryAx then
+      let u := userName n
+      let crit := cl.contains n || cl.contains u
+      let prev := (sorries.get? u).map (·.2) |>.getD false
+      sorries := sorries.insert u (m, crit || prev)
+    if let .axiomInfo _ := ci then
+      if n.components.any (· == `_native) then native := native.push (userName n, m)
+  -- group by file
+  let mut byFile : Std.HashMap Name (Array (Name × Bool × Nat)) := {}
+  for (u, m, crit) in sorries.toList do
+    let line ← match ← findDeclarationRanges? u with
+      | some r => pure r.selectionRange.pos.line
+      | none => pure 0
+    byFile := byFile.insert m ((byFile.getD m #[]).push (u, crit, line))
+  let files := byFile.toArray.qsort (fun a b => a.1.toString < b.1.toString)
+  let total := sorries.size
+  let critTotal := (sorries.toList.filter (·.2.2)).length
+  if header then IO.println s!"## Declarations using `sorry`\n"
+  let plural (k : Nat) (one many : String) := if k = 1 then one else many
+  if header then IO.println s!"{total} {plural total "declaration" "declarations"} in {files.size} {plural files.size "file" "files"} {plural total "uses" "use"} `sorry` directly; {critTotal} of them {plural critTotal "is a dependency" "are dependencies"} of `{mainName}` (marked **M**).\n"
+  if header then
+    IO.println "| File | Line | Declaration | M |"
+    IO.println "|---|---|---|---|"
+  for (m, ds) in files do
+    let ds := ds.qsort (fun a b => a.2.2 < b.2.2)
+    for (u, crit, line) in ds do
+      IO.println s!"| `{modulePath m}` | {line} | `{u}` | {if crit then "**M**" else ""} |"
+  IO.println s!"AXIOMS {axioms.size}"
+  for (n, m) in axioms do IO.println s!"AXIOM `{n}` in `{modulePath m}`"
+  IO.println s!"NATIVE {native.size}"
+  for (n, m) in native do IO.println s!"NATIVEUSE `{n}` (`{modulePath m}`)"
+  if env.contains mainName then
+    let ax ← Lean.collectAxioms mainName
+    IO.println s!"MAINAXIOMS {ax.toList}"
+
+end ReportScript
+
+
